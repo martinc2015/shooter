@@ -210,3 +210,5 @@ Se corrigió una descarga prematura de tickets de ResourceLoader cuando el menú
 
 ## Candidata visual aislada sobre 109c191 (02/01/2027)
 Ver `MEJORAS_GRAFICAS.md` para diagnóstico, tres recursos de producción modificados, comparativa, métricas y pasos pendientes. Carpinterías en cuatro tipologías, pavimento seco/húmedo y material de ropa/cabello cercano. La galería de seis cámaras se excluye de los paquetes. No se tocó población, jugabilidad ni presets. No publicar antes de validar visualmente y medir el rendimiento en Windows real; la prueba WebGL en la nube no lo sustituye.
+
+Segundo checkpoint: primera candidata conservada en `d32ac29`. Se redujeron las caras y se evitó recastear sombras de los herrajes; ver la comparación A/B/C y el límite de hardware en `MEJORAS_GRAFICAS.md`.

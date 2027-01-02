@@ -11,6 +11,7 @@ var panes := {}
 var covers := {}
 var windows := preload("res://shooter/windows.gd").new()
 var accents := {}
+var entry_faces: Array = []
 var trees := {}
 var shrubs := {}
 var shade := StandardMaterial3D.new()
@@ -245,9 +246,30 @@ func barrier(cell: Vector2i,base: Transform3D,p: Vector3,s: Vector3,c: Color):
 	col.transform = base.translated_local(p)
 	covers[cell].add_child(col)
 
-# Decorative shop fittings share the existing per-cell opaque MultiMesh. No
-# material instances, colliders or random calls: preserve the city's seed.
-func _street_entry(cell: Vector2i, front: Transform3D, length: float, typ: int) -> void:
+# A single opaque quad batch for decorative entry faces. Thin trim sat flush
+# against masonry: its rear faces and cascade shadows provided no readable
+# shape. Keep the front, plus only the exposed faces needed by deep fittings.
+# Extra bits select top (1), underside (2), left (4), right (8), back (16).
+func _entry_part(base: Transform3D, pos: Vector3, size: Vector3, color: Color, extra: int = 0) -> void:
+	var t := base.translated_local(pos)
+	var c := color.srgb_to_linear()
+	var face := Transform3D(Basis.from_scale(Vector3(size.x,size.y,1.)),Vector3(0,0,size.z*.5))
+	entry_faces.append([t*face,c])
+	if extra & 3:
+		for signum: int in [1,-1]:
+			if (extra & (1 if signum == 1 else 2)) != 0:
+				var axis := Basis(Vector3.RIGHT,-signum*PI*.5).scaled_local(Vector3(size.x,size.z,1.))
+				entry_faces.append([t*Transform3D(axis,Vector3(0,signum*size.y*.5,0)),c])
+	if extra & 12:
+		for signum: int in [-1,1]:
+			if (extra & (4 if signum == -1 else 8)) != 0:
+				var axis := Basis(Vector3.UP,signum*PI*.5).scaled_local(Vector3(size.z,size.y,1.))
+				entry_faces.append([t*Transform3D(axis,Vector3(signum*size.x*.5,0,0)),c])
+	if extra & 16:
+		var rear := Basis(Vector3.UP,PI).scaled_local(Vector3(size.x,size.y,1.))
+		entry_faces.append([t*Transform3D(rear,Vector3(0,0,-size.z*.5)),c])
+
+func _street_entry(front: Transform3D, length: float, typ: int) -> void:
 	var x := length * (.1015 if typ % 2 == 0 else -.1015)
 	var frame := front.translated_local(Vector3(x,0,.24))
 	var wood := Color("#855a40")
@@ -258,27 +280,27 @@ func _street_entry(cell: Vector2i, front: Transform3D, length: float, typ: int) 
 	var finish: Color = [cream, wood, enamel, blue][typ]
 	var leaf := minf(1.12, length*.082)
 	# Set back the actual clear glass by framing it; never add a glass plane.
-	box(cell,frame,Vector3(0,.19,.16),Vector3(leaf*2.+.22,.09,.40),cream)
+	_entry_part(frame,Vector3(0,.19,.16),Vector3(leaf*2.+.22,.09,.40),cream, 13)
 	for side in [-1.,1.]:
-		box(cell,frame,Vector3(leaf*side,1.39,.07),Vector3(.12,2.43,.20),finish)
-		box(cell,frame,Vector3(leaf*.52*side,.445,.062),Vector3(leaf*.9,.38,.10),finish.darkened(.15))
+		_entry_part(frame,Vector3(leaf*side,1.39,.07),Vector3(.12,2.43,.20),finish, 12)
+		_entry_part(frame,Vector3(leaf*.52*side,.445,.062),Vector3(leaf*.9,.38,.10),finish.darkened(.15))
 		# Escutcheon and bar share one low-poly extrusion against the glazing.
-		box(cell,frame,Vector3(.12*side,1.225,.169),Vector3(.045,.36,.15),bronze)
-	box(cell,frame,Vector3(0,1.36,.08),Vector3(.060,2.26,.16),finish)
-	box(cell,frame,Vector3(0,2.55,.09),Vector3(leaf*2.+.16,.115,.22),finish)
+		_entry_part(frame,Vector3(.12*side,1.225,.169),Vector3(.045,.36,.15),bronze, 12)
+	_entry_part(frame,Vector3(0,1.36,.08),Vector3(.060,2.26,.16),finish, 12)
+	_entry_part(frame,Vector3(0,2.55,.09),Vector3(leaf*2.+.16,.115,.22),finish, 3)
 	if typ == 0:
 		# An ashlar segmental head: blocks turn along the chord, not on a decal.
 		for i in 7:
 			var a := lerpf(-.99,.99,float(i)/6.)
 			var v := frame.translated_local(Vector3(sin(a)*leaf*1.13,2.55+.34*cos(a),.105))
 			v.basis = v.basis.rotated(v.basis.z,-atan2(.34*sin(a),leaf*1.13*cos(a)))
-			box(cell,v,Vector3.ZERO,Vector3(leaf*.34,.14 if i != 3 else .22,.215),cream)
+			_entry_part(v,Vector3.ZERO,Vector3(leaf*.34,.14 if i != 3 else .22,.215),cream, 1)
 	elif typ == 1:
 		# Timber transom and recessed panels. Studs are omitted at this scale.
 		for side in [-1.,1.]:
-			box(cell,frame,Vector3(leaf*.51*side,2.73,.095),Vector3(.056,.29,.18),wood)
-			box(cell,frame,Vector3(leaf*.52*side,.45,.115),Vector3(leaf*.69,.222,.034),wood.lightened(.13))
-		box(cell,frame,Vector3(0,2.89,.095),Vector3(leaf*2.+.23,.10,.24),wood)
+			_entry_part(frame,Vector3(leaf*.51*side,2.73,.095),Vector3(.056,.29,.18),wood)
+			_entry_part(frame,Vector3(leaf*.52*side,.45,.115),Vector3(leaf*.69,.222,.034),wood.lightened(.13))
+		_entry_part(frame,Vector3(0,2.89,.095),Vector3(leaf*2.+.23,.10,.24),wood, 3)
 	elif typ == 2:
 		# A shop's fabric canopy. Inclined alternating panels, a separate valance
 		# and a thin lip read as stretched canvas rather than a flat concrete slab.
@@ -288,14 +310,14 @@ func _street_entry(cell: Vector2i, front: Transform3D, length: float, typ: int) 
 		for i in 7:
 			var cx := (i-3)*width/7.
 			var stripe := Color("#f0e1bd") if i%2 == 1 else Color("#76a99c")
-			box(cell,pitch,Vector3(cx,0,0),Vector3(width/7.+.001,.058,1.76),stripe)
+			_entry_part(pitch,Vector3(cx,0,0),Vector3(width/7.+.001,.058,1.76),stripe, 3)
 			if i % 2 == 1:
-				box(cell,frame,Vector3(cx,2.444,1.734),Vector3(width/7.,.175,.028),stripe)
-		box(cell,frame,Vector3(0,2.444,1.705),Vector3(width,.175,.035),enamel)
+				_entry_part(frame,Vector3(cx,2.444,1.734),Vector3(width/7.,.175,.028),stripe)
+		_entry_part(frame,Vector3(0,2.444,1.705),Vector3(width,.175,.035),enamel, 16)
 	else:
 		# Deep steel portal and a floating brushed transom facing the street.
-		box(cell,frame,Vector3(0,2.76,.18),Vector3(leaf*2.+.44,.24,.52),blue)
-		box(cell,frame,Vector3(0,2.625,.39),Vector3(leaf*2.+.36,.03,.045),cream)
+		_entry_part(frame,Vector3(0,2.76,.18),Vector3(leaf*2.+.44,.24,.52),blue, 15)
+		_entry_part(frame,Vector3(0,2.625,.39),Vector3(leaf*2.+.36,.03,.045),cream)
 
 func tower(cell: Vector2i,p: Vector3,w: float,d: float,h: float,sx: float,sz: float,typ: int) -> void:
 	center = p
@@ -324,7 +346,7 @@ func tower(cell: Vector2i,p: Vector3,w: float,d: float,h: float,sx: float,sz: fl
 		# One readable entrance, on the main street side only. Limit tiny
 		# fittings to central architecture rather than increasing distant LOD.
 		if face == 0 and p.length_squared() < 72.*72.:
-			_street_entry(cell,tf,length,typ)
+			_street_entry(tf,length,typ)
 		# Limestone plinth, fascia and recessed fluted pilasters.
 		box(cell,tf,Vector3(0,.3,.03),Vector3(length,.28,.15),dark)
 		box(cell,tf,Vector3(0,3.61,.055),Vector3(length,.64,.14),paint)
@@ -422,6 +444,9 @@ func finish(city) -> void:
 	var quad := QuadMesh.new()
 	for list in panes.values():
 		batch(list,quad,glass,true,false)
+	if not entry_faces.is_empty():
+		batch(entry_faces,quad,shade,false,false)
+		entry_faces.clear()
 	var grove := preload("res://shooter/grove_mesh.res")
 	var leaves := ShaderMaterial.new()
 	leaves.shader = preload("res://shooter/leaves.gdshader")

@@ -198,6 +198,8 @@ func _configure_airborne(level: int, web: bool) -> void:
 			particles.set_instance_custom_data(i, Color(seeds.randf(), seeds.randf(), seeds.randf(), seeds.randf()))
 		var material := ShaderMaterial.new()
 		material.shader = Airborne
+		# Match the existing directional light; no new emitter or light node.
+		material.set_shader_parameter("daylight", get_parent().sun.global_transform.basis.z.normalized())
 		airborne = MultiMeshInstance3D.new()
 		airborne.name = "ParticulasAmbiente"
 		airborne.material_override = material

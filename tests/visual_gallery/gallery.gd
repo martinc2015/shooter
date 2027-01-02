@@ -54,6 +54,14 @@ func _ready() -> void:
 			if arg.begins_with("--view="):
 				phase=arg.trim_prefix("--view=")
 	select_view()
+	if phase in ["ambient","sunlit","ambient-close"]:
+		district._configure_airborne(3,OS.has_feature("web"))
+		if phase=="ambient-close":
+			# Two reproducible seeds for an inspection of the actual particle
+			# material at street scale, not a density/performance measurement.
+			district.airborne.multimesh.set_instance_custom_data(0,Color(.78,.46,.47,.91))
+			district.airborne.multimesh.set_instance_custom_data(1,Color(.80,.48,.52,.40))
+			district.airborne.multimesh.visible_instance_count=2
 	set_process(true)
 func select_view():
 	var studio=phase in ["cloth","people","portrait"]
@@ -71,6 +79,15 @@ func select_view():
 		if phase=="portrait":
 			cam.size=.46
 			cam.look_at_from_position(Vector3(.16,1.61,-2.7),Vector3(0,1.61,0))
+	elif phase=="ambient-close":
+		cam.fov=46.
+		cam.look_at_from_position(Vector3(1.02,1.76,12.0),Vector3(1.02,1.72,18.0))
+	elif phase=="ambient":
+		cam.fov=60.
+		cam.look_at_from_position(Vector3(-1.7,1.73,11.6),Vector3(-9.,1.62,6.5))
+	elif phase=="sunlit":
+		cam.fov=66.
+		cam.look_at_from_position(Vector3(15.0,1.73,16.6),Vector3(3.,1.35,10.))
 	elif phase=="awning":
 		cam.fov=60.
 		cam.look_at_from_position(Vector3(11.,1.64,14.6),Vector3(15.9,2.29,6.5))
@@ -85,4 +102,6 @@ func _process(_dt):
 	if elapsed==12 and OS.has_feature("web"):
 		print("ART_READY ",phase)
 	if elapsed==32:
+		if phase in ["ambient","sunlit","ambient-close"]:
+			print("AMBIENT_COUNT ",district.airborne.multimesh.visible_instance_count)
 		print("ART_METRIC ",phase," prim=",RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)," draws=",RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))

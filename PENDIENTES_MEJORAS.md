@@ -212,3 +212,6 @@ Se corrigió una descarga prematura de tickets de ResourceLoader cuando el menú
 Ver `MEJORAS_GRAFICAS.md` para diagnóstico, tres recursos de producción modificados, comparativa, métricas y pasos pendientes. Carpinterías en cuatro tipologías, pavimento seco/húmedo y material de ropa/cabello cercano. La galería de seis cámaras se excluye de los paquetes. No se tocó población, jugabilidad ni presets. No publicar antes de validar visualmente y medir el rendimiento en Windows real; la prueba WebGL en la nube no lo sustituye.
 
 Segundo checkpoint: primera candidata conservada en `d32ac29`. Se redujeron las caras y se evitó recastear sombras de los herrajes; ver la comparación A/B/C y el límite de hardware en `MEJORAS_GRAFICAS.md`.
+
+### Partículas ambientales · base 6617be6
+Material de hojas con giro tridimensional, forma y luz; motas flotantes con viento y brillo sutil; mismo MultiMesh y presupuestos 0/22/38/50 Web, 0/34/64/88 nativo. Prueba de perfiles y galería neutral en `tests/visual_gallery`; evidencias y límites en `MEJORAS_GRAFICAS.md`. No se modificaron mecánicas del juego.

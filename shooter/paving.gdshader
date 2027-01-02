@@ -43,12 +43,18 @@ void fragment(){
 		vec3 aggregate=texture(asphalt,uv).rgb;
 		vec2 slope=texture(relief,uv).rg*2.-1.;
 		float tar=texture(finish_map,uv).r;
-		float water=smoothstep(.61,.78,patina.a*.60+grit.a*.40+shoulder*.12);
+		// Moisture collects at the gutter and in worn wheel tracks; do not
+		// make the middle of every sunny block look like a mirror. Reuse
+		// the existing material samples (no additional taps or uniforms).
+		float drainage=mix(.33,1.,max(shoulder,.49*track));
+		float water=smoothstep(.61,.78,patina.a*.60+grit.a*.40+shoulder*.12)*drainage;
 		float patch=smoothstep(.53,.56,patina.a*.73+grit.a*.27+variation*.09);
 		float gutter=smoothstep(5.89,5.93,road)*(1.-smoothstep(6.31,6.36,road));
 		tint=aggregate*vec3(.51,.57,.66);
-		tone*=1.+variation*.82+.13*shoulder-.22*track-.42*water-.21*patch+.42*gutter;
-		rough=mix(tar-.105*track+.06*patch,.34,water);
+		tone*=1.+variation*.61+.12*shoulder-.17*track-.32*water-.15*patch+.35*gutter;
+		// Asphalt remains diffuse when dry. Exposed aggregate and fresh tar
+		// must not read as the same polished material at grazing angles.
+		rough=mix(clamp(.34+.62*tar-.065*track+.045*patch,.49,.96),.34,water);
 		// GL +Y points against increasing texture rows.
 		bump=transpose(spin)*(slope*vec2(1.,-1.))*(.78-.60*water)+bump*.13;
 		ao=1.-.48*smoothstep(6.05,6.4,road);

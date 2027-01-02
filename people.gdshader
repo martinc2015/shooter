@@ -496,6 +496,18 @@ void fragment(){
 			float phase=atan(p.x,p.z-.015)*37.+p.y*21.;
 			locks=sin(phase)*(1.-smoothstep(.8,3.,fwidth(phase)));
 		}
+		if(shooter && portrait && detail>.01){
+			// A broad sheet glints across a combed crown; keep the scalp edge
+			// and the nape matte. Rest-space ties it to the hair rather than
+			// painting a uniform rim around every silhouette in camera space.
+			float part=(variation-.5)*.08;
+			float sweep=p.y+.25*(p.x-part)+.10*p.z;
+			float band=1.-smoothstep(.014,.067,abs(sweep-1.69));
+			float clump=.72+.28*locks;
+			float crown=smoothstep(1.50,1.62,p.y);
+			sheen=(.56*sheen+.32*band*clump)*crown;
+			tint+=sqrt(max(tint,vec3(0.)))*vec3(.044,.035,.029)*band*clump*detail;
+		}
 		tint+=sqrt(max(tint,vec3(.0)))*vec3(.19,.158,.123)*sheen*detail*(1.+.42*locks);
 		tint*=1.+.13*detail*locks;
 		rough=clamp(.57+.10*strand-.06*locks*detail,.41,.74);
@@ -615,16 +627,29 @@ void fragment(){
 	}
 
 	if(shooter && portrait && fabric==1. && detail>.01){
-		float hem_side=abs(p.x) - .142;
-		float seam_width=max(.0013,fwidth(hem_side));
-		float seam=1.-smoothstep(seam_width,2.4*seam_width,abs(hem_side));
+		// Garment construction in rest-space. Keep the color, print and pocket
+		// placement of each atlas; bend cloth where a sleeve, hip or knee flexes.
+		float sx=abs(p.x);
+		float shoulder=smoothstep(1.33,1.44,p.y)*(1.-smoothstep(1.52,1.57,p.y));
+		float elbow=1.-smoothstep(.015,.10,abs(p.y-1.14));
+		float knee=1.-smoothstep(.025,.13,abs(p.y-.48));
+		float waist=1.-smoothstep(.022,.09,abs(p.y-.96));
+		float stress=.14+.69*elbow*smoothstep(.175,.24,sx)+.56*knee+.51*waist;
+		float fold_phase=(p.y+.34*sx)*76.+p.z*28.+style;
+		float fold=sin(fold_phase+.75*sin(fold_phase*.47));
+		float folds=fold*min(stress,1.)*(1.-smoothstep(.9,3.4,fwidth(fold_phase)));
+		// Shoulder/sleeve assembly terminates at the shoulder; it shouldn't
+		// look like two uninterrupted stitched lines painted on every outfit.
+		float line=sx-(.172+.32*(1.46-p.y));
+		float width=clamp(fwidth(line),.0013,.006);
+		float seam=(1.-smoothstep(width,2.5*width,abs(line)))*shoulder;
 		float stitch_phase=(p.y+.16*p.z)*161.;
 		float stitch=smoothstep(.16,.76,cos(stitch_phase))*(1.-smoothstep(.68,2.4,fwidth(stitch_phase)));
-		float stress=smoothstep(.055,.20,abs(p.x));
-		float fold_phase=(p.y+.34*abs(p.x))*76.+p.z*28.+style;
-		float fold=sin(fold_phase+.75*sin(fold_phase*.47));
-		float folds=fold*stress*(1.-smoothstep(.9,3.4,fwidth(fold_phase)));
-		tint*=1.+detail*(.10*folds+seam*(.13*stitch-.055));
+		// Broad knee fading on dyed denim only; no new maps, fits or skin masks.
+		float blue=smoothstep(.015,.105,tint.b-tint.r);
+		float knee_face=smoothstep(.0,.065,p.z)*knee*blue;
+		tint=mix(tint,tint*.89+vec3(.073,.077,.076),.43*knee_face*detail);
+		tint*=1.+detail*(.112*folds+seam*(.22*stitch-.085));
 		// Cloth relief follows the rest pose without adding tangent attributes.
 		vec3 dx=dFdx(VERTEX), dy=dFdy(VERTEX);
 		vec3 u=cross(dy,NORMAL), v=cross(NORMAL,dx);

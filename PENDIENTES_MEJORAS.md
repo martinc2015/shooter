@@ -207,3 +207,6 @@ Se corrigió una descarga prematura de tickets de ResourceLoader cuando el menú
 ### Menú adaptable · base f4aa43e
 - Ajustes limitados a la portada y Configuración: en vertical título, imagen y botones forman un bloque; el pie apunta a 13 px de lectura en pantallas pequeñas y admite dos líneas. En táctil el botón dice «Volver»; Esc y el foco de escritorio siguen funcionando.
 - Godot 4.7.2: portada con píxeles idénticos, opciones y regreso aprobados. Chromium con WebGL2 por software: abrir Configuración y volver al menú en 320×568, 390×844, 844×390, 640×360 y 1280×720, sin errores de consola. Pruebas de interfaz únicamente; sin teléfono físico ni Windows nativo. Sin cambios de jugabilidad.
+
+## Candidata visual aislada sobre 109c191 (02/01/2027)
+Ver `MEJORAS_GRAFICAS.md` para diagnóstico, tres recursos de producción modificados, comparativa, métricas y pasos pendientes. Carpinterías en cuatro tipologías, pavimento seco/húmedo y material de ropa/cabello cercano. La galería de seis cámaras se excluye de los paquetes. No se tocó población, jugabilidad ni presets. No publicar antes de validar visualmente y medir el rendimiento en Windows real; la prueba WebGL en la nube no lo sustituye.

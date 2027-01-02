@@ -245,6 +245,58 @@ func barrier(cell: Vector2i,base: Transform3D,p: Vector3,s: Vector3,c: Color):
 	col.transform = base.translated_local(p)
 	covers[cell].add_child(col)
 
+# Decorative shop fittings share the existing per-cell opaque MultiMesh. No
+# material instances, colliders or random calls: preserve the city's seed.
+func _street_entry(cell: Vector2i, front: Transform3D, length: float, typ: int) -> void:
+	var x := length * (.1015 if typ % 2 == 0 else -.1015)
+	var frame := front.translated_local(Vector3(x,0,.24))
+	var wood := Color("#855a40")
+	var bronze := Color("#c39659")
+	var enamel := Color("#426c67")
+	var blue := Color("#435769")
+	var cream := Color("#cfc0a3")
+	var finish: Color = [cream, wood, enamel, blue][typ]
+	var leaf := minf(1.12, length*.082)
+	# Set back the actual clear glass by framing it; never add a glass plane.
+	box(cell,frame,Vector3(0,.19,.16),Vector3(leaf*2.+.22,.09,.40),cream)
+	for side in [-1.,1.]:
+		box(cell,frame,Vector3(leaf*side,1.39,.07),Vector3(.12,2.43,.20),finish)
+		box(cell,frame,Vector3(leaf*.52*side,.445,.062),Vector3(leaf*.9,.38,.10),finish.darkened(.15))
+		# Escutcheon and bar share one low-poly extrusion against the glazing.
+		box(cell,frame,Vector3(.12*side,1.225,.169),Vector3(.045,.36,.15),bronze)
+	box(cell,frame,Vector3(0,1.36,.08),Vector3(.060,2.26,.16),finish)
+	box(cell,frame,Vector3(0,2.55,.09),Vector3(leaf*2.+.16,.115,.22),finish)
+	if typ == 0:
+		# An ashlar segmental head: blocks turn along the chord, not on a decal.
+		for i in 7:
+			var a := lerpf(-.99,.99,float(i)/6.)
+			var v := frame.translated_local(Vector3(sin(a)*leaf*1.13,2.55+.34*cos(a),.105))
+			v.basis = v.basis.rotated(v.basis.z,-atan2(.34*sin(a),leaf*1.13*cos(a)))
+			box(cell,v,Vector3.ZERO,Vector3(leaf*.34,.14 if i != 3 else .22,.215),cream)
+	elif typ == 1:
+		# Timber transom and recessed panels. Studs are omitted at this scale.
+		for side in [-1.,1.]:
+			box(cell,frame,Vector3(leaf*.51*side,2.73,.095),Vector3(.056,.29,.18),wood)
+			box(cell,frame,Vector3(leaf*.52*side,.45,.115),Vector3(leaf*.69,.222,.034),wood.lightened(.13))
+		box(cell,frame,Vector3(0,2.89,.095),Vector3(leaf*2.+.23,.10,.24),wood)
+	elif typ == 2:
+		# A shop's fabric canopy. Inclined alternating panels, a separate valance
+		# and a thin lip read as stretched canvas rather than a flat concrete slab.
+		var width := minf(4.40, length*.32)
+		var pitch := frame.translated_local(Vector3(0,2.78,.88))
+		pitch.basis = pitch.basis.rotated(front.basis.x,.29)
+		for i in 7:
+			var cx := (i-3)*width/7.
+			var stripe := Color("#f0e1bd") if i%2 == 1 else Color("#76a99c")
+			box(cell,pitch,Vector3(cx,0,0),Vector3(width/7.+.001,.058,1.76),stripe)
+			if i % 2 == 1:
+				box(cell,frame,Vector3(cx,2.444,1.734),Vector3(width/7.,.175,.028),stripe)
+		box(cell,frame,Vector3(0,2.444,1.705),Vector3(width,.175,.035),enamel)
+	else:
+		# Deep steel portal and a floating brushed transom facing the street.
+		box(cell,frame,Vector3(0,2.76,.18),Vector3(leaf*2.+.44,.24,.52),blue)
+		box(cell,frame,Vector3(0,2.625,.39),Vector3(leaf*2.+.36,.03,.045),cream)
+
 func tower(cell: Vector2i,p: Vector3,w: float,d: float,h: float,sx: float,sz: float,typ: int) -> void:
 	center = p
 	# Convex interior only. The stepped upper floors do not fill the footprint.
@@ -269,6 +321,10 @@ func tower(cell: Vector2i,p: Vector3,w: float,d: float,h: float,sx: float,sz: fl
 		var normal := Vector3(0,0,sz) if face == 0 else Vector3(sx,0,0)
 		var length := w if face == 0 else d
 		var tf := Transform3D(Basis(Vector3.UP,atan2(normal.x,normal.z)),p+normal*(d if face==0 else w)*.5)
+		# One readable entrance, on the main street side only. Limit tiny
+		# fittings to central architecture rather than increasing distant LOD.
+		if face == 0 and p.length_squared() < 72.*72.:
+			_street_entry(cell,tf,length,typ)
 		# Limestone plinth, fascia and recessed fluted pilasters.
 		box(cell,tf,Vector3(0,.3,.03),Vector3(length,.28,.15),dark)
 		box(cell,tf,Vector3(0,3.61,.055),Vector3(length,.64,.14),paint)

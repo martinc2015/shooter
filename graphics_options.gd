@@ -66,7 +66,7 @@ func _init(settings: Graphics) -> void:
 	box.add_child(scales)
 	resume = Button.new()
 	resume.add_theme_font_size_override("font_size", 20)
-	resume.text = "Volver   ·   Esc"
+	resume.text = "Volver" if graphics.touch_web else "Volver   ·   Esc"
 	resume.custom_minimum_size.y = 46
 	resume.pressed.connect(close)
 	box.add_child(resume)

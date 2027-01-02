@@ -203,3 +203,7 @@ Se corrigió una descarga prematura de tickets de ResourceLoader cuando el menú
 - 70 % · 301f955 local. La capa 32 sostenía 11 cuerpos sin marca, corregida en stamp para charcos. Se recuperaron 10 marcas sin anular rechazo de superficie. Sigue comparación y validación.
 - 82 % · 301f955 local. Comparación visual 1×/0,25× completa. Soporte por grupo, sincronía, mallas y audio correctos. RX 6600 Alto 1080p, seis explosiones 97,26 FPS finales, p95 16,45 ms. Sigue validación de paquetes.
 - Cierre funcional 1.099 sobre 301f955. EXE y Web con PCK dividido, 24 muestras y Chromium SwiftShader aprobados, incluidos disparos sucesivos en prueba ampliada. Commit por git log -1 --format=%H -- PROGRESO_FISICAS.md. Restan sellado con ese SHA, control de paquetes y push normal a main. Detalles y límites en PROGRESO_FISICAS.md.
+
+### Menú adaptable · base f4aa43e
+- Ajustes limitados a la portada y Configuración: en vertical título, imagen y botones forman un bloque; el pie apunta a 13 px de lectura en pantallas pequeñas y admite dos líneas. En táctil el botón dice «Volver»; Esc y el foco de escritorio siguen funcionando.
+- Godot 4.7.2: portada con píxeles idénticos, opciones y regreso aprobados. Chromium con WebGL2 por software: abrir Configuración y volver al menú en 320×568, 390×844, 844×390, 640×360 y 1280×720, sin errores de consola. Pruebas de interfaz únicamente; sin teléfono físico ni Windows nativo. Sin cambios de jugabilidad.

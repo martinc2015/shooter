@@ -7,6 +7,9 @@ var options: Options
 var play: Button
 var settings: Button
 var starting := false
+var layout: VBoxContainer
+var cover: TextureRect
+var footer: Label
 
 func _ready() -> void:
 	_prepare_display()
@@ -15,7 +18,7 @@ func _ready() -> void:
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var layout := VBoxContainer.new()
+	layout = VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 8)
 	add_child(layout)
 	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -29,7 +32,7 @@ func _ready() -> void:
 	layout.add_child(title)
 	var subtitle := _label("BUENOS AIRES", 15, Color("#e0af75"))
 	layout.add_child(subtitle)
-	var cover := TextureRect.new()
+	cover = TextureRect.new()
 	cover.name = "ImagenPortada"
 	cover.texture = _cover_texture()
 	cover.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -52,14 +55,40 @@ func _ready() -> void:
 	options.visibility_changed.connect(_sync_buttons)
 	options.closed.connect(play.grab_focus)
 	settings.pressed.connect(options.open)
-	var footer := _label(_build_caption(), 15, Color("#aebbc2"))
+	footer = _label(_build_caption(), 15, Color("#aebbc2"))
 	footer.name = "DatosVersion"
+	footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(footer)
+	resized.connect(_fit_menu)
+	get_window().size_changed.connect(_fit_menu)
+	_fit_menu()
 	play.grab_focus()
 	if not OS.has_feature("web") and DisplayServer.get_name()!="headless":
 		RenderingServer.frame_post_draw.connect(_warm_district,CONNECT_ONE_SHOT)
 	if OS.has_feature("web"):
 		JavaScriptBridge.get_interface("window").call("cazandoLoadStage","portada")
+
+# Godot keeps a virtual canvas for input and graphics; only the menu adapts.
+func _fit_menu() -> void:
+	if size.x <= 0.0 or size.y <= 0.0:
+		return
+	var portrait := graphics.touch_web and size.y > size.x
+	layout.alignment = BoxContainer.ALIGNMENT_CENTER if portrait else BoxContainer.ALIGNMENT_BEGIN
+	cover.size_flags_vertical = Control.SIZE_FILL if portrait else Control.SIZE_EXPAND_FILL
+	var cover_height := 0.0
+	if portrait and cover.texture != null:
+		var available_width := maxf(1.0, size.x + layout.offset_right - layout.offset_left)
+		cover_height = minf(available_width / cover.texture.get_size().aspect(), size.y * 0.46)
+	cover.custom_minimum_size.y = cover_height
+
+	# Use CSS pixels on Web, not the backing store enlarged by devicePixelRatio.
+	var displayed := Vector2(get_window().size)
+	if OS.has_feature("web"):
+		var browser := JavaScriptBridge.get_interface("window")
+		displayed = Vector2(float(browser.innerWidth), float(browser.innerHeight))
+	var scale_ratio := minf(displayed.x / size.x, displayed.y / size.y)
+	if scale_ratio > 0.0:
+		footer.add_theme_font_size_override("font_size", clampi(ceili(13.0 / scale_ratio), 15, 48))
 
 # Keep the original WebP in the pack rather than transcoding the already
 # compressed source to a much larger lossless texture. Decode the same pixels

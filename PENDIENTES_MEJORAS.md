@@ -215,3 +215,11 @@ Segundo checkpoint: primera candidata conservada en `d32ac29`. Se redujeron las 
 
 ### Partículas ambientales · base 6617be6
 Material de hojas con giro tridimensional, forma y luz; motas flotantes con viento y brillo sutil; mismo MultiMesh y presupuestos 0/22/38/50 Web, 0/34/64/88 nativo. Prueba de perfiles y galería neutral en `tests/visual_gallery`; evidencias y límites en `MEJORAS_GRAFICAS.md`. No se modificaron mecánicas del juego.
+
+## Personas y tejido urbano · base d3fba8c
+- 20 % · auditoría y muestras A en .godot/arte, 40 perfiles y cinco cámaras. Primer ensayo Alto variable, repetir A/B B/A. Ver MEJORAS_GRAFICAS.md. Sigue geometría en pose de referencia, ojos y marcha. Sin commit aún.
+- 40 % · d3fba8c local. Corregidos claros en el pelo de B. C a 137,7 FPS en Alto en un ensayo. D ajusta giro, ojos GL y bloqueo del pie entre ticks. Pruebas en curso. Siguen fachadas y ventanas.
+- 62 % · d3fba8c local. Ensayo F 135 FPS. Pasan sincronía, mallas, ragdoll, blast y reactions. crowd_spacing falla igual en la base, 247 solapes. Corregida sangría en toldo de G. Seguir por pavimento, oclusión y pruebas finales.
+- 78 % · d3fba8c local. H materiales, I apoyos, J iluminación y Kgl corrección sRGB. Comparador .godot/arte/comparar.html. Siguiente paso verificar las 37 parejas y métricas de dos tandas A/B y B/A, arranque y paquetes.
+- 92 % · d3fba8c local. A/J y J/A suman 1200 intervalos por escenario. J rindió 134,63/93,36 FPS Alto/Ultra. Validación inicial Windows y Chromium aprobada. La nueva prueba detectó deriva de fase en OpenGL, corregida en L y verificada hasta reloj de 3600 s. Resta registrar mediciones finales, sellado sincronizado y push.
+- Cierre L sobre d3fba8c · 135,69 FPS Alto y 94,10 Ultra en la escena medida. Pasan los atributos en Vulkan y GL incluido reloj a una hora. Comparador .godot/arte/comparar.html. Detalles, límites y puntos de continuación en MEJORAS_GRAFICAS.md. Commit por git log -1 --format=%H -- shooter/surround.gd. Tras el commit, sellar Windows/Web, verificar los paquetes y terminar con push normal.

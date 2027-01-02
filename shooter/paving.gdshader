@@ -10,8 +10,10 @@ uniform vec2 courses;
 uniform float gloss;
 varying vec3 world;
 varying vec3 face;
+varying float overhang;
 void vertex(){
 	world=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+	overhang=(.5-VERTEX.y)*length(MODEL_MATRIX[1].xyz);
 	face=normalize(mat3(MODEL_MATRIX)*NORMAL);
 }
 float hash(vec2 a) {return fract(52.982*fract(dot(a,vec2(.06711,.00584))));}
@@ -58,8 +60,21 @@ void fragment(){
 		// GL +Y points against increasing texture rows.
 		bump=transpose(spin)*(slope*vec2(1.,-1.))*(.78-.60*water)+bump*.13;
 		ao=1.-.48*smoothstep(6.05,6.4,road);
+		// Trench reinstatement parallel to the gutter. Keep it off the crossing
+		// and vary the position and length per block, on either axis.
+		float along=max(lane.x,lane.y);
+		float section=hash(floor(p/48.));
+		vec2 cut=abs(vec2(road-4.38+.46*section,along-14.-4.*section))-vec2(.39,2.2+2.*section);
+		float joint=max(cut.x,cut.y)+.075*variation+.046*(grit.a-.5);
+		float seal=(1.-smoothstep(.009,.028+pixel,abs(joint)))*near_detail;
+		float fill=1.-smoothstep(-.012-pixel,.012+pixel,joint);
+		tone*=1.-.18*fill-.39*seal;
+		rough+=.072*fill-.21*seal;
+		bump*=1.-.39*fill;
 		if(kind==3){
 			float worn=smoothstep(.32,.52,grit.b*.56+.25*patina.a+.19*tar);
+			float scuff=smoothstep(.38,.65,.52*grit.a+.27*tar+.21*patina.a);
+			worn*=1.-(.19+.46*track)*scuff;
 			tint=mix(tint,base.rgb,worn);
 			tone=mix(tone,.91+variation*.88,worn);
 			rough=mix(rough,.63,worn);
@@ -97,9 +112,28 @@ void fragment(){
 			bump+=sign(sub)*(groove.x<groove.y?vec2(1.,0.):vec2(0.,1.))*joint*.29*near_detail;
 			tint*=mix(vec3(1.),vec3(.84,.87,.91),ribs);
 			if(OUTPUT_IS_SRGB) tint*=.86;
+			// Replaced slabs, chipped corner fractures and rain-darkened edges.
+			float repair=step(.88,hash(floor(st*vec2(.50,.34))+3.1));
+			float worn=step(.81,block)*near_detail;
+			float fissure=abs(f.y-(step(.5,hash(id+5.))-.5)*1.31*f.x+.14+variation*.19+(grit.a-.5)*.21)*.4;
+			float crack=(1.-smoothstep(.001,.003+width,fissure))*worn*(1.-repair);
+			tone*=1.-.55*crack-.21*repair+.10*repair*joint*near_detail;
+			ao*=1.-.37*crack;
+			rough-=.17*repair;
+			tint*=mix(vec3(1.),vec3(.84,.92,.98),repair);
 			// Cast iron inspection covers, inset in the same walking surface.
 			vec2 street=abs(mod(p+24.,48.)-24.);
 			vec2 q=street.x<street.y?street:street.yx;
+			float dirt=1.-smoothstep(6.55,6.77+.37*patina.a,q.x);
+			ao*=1.-.24*dirt;
+			tone*=1.-.25*dirt-.27*smoothstep(.57,.79,.59*grit.a+.41*patina.a);
+			// Tactile warning tiles at the chamfer between crossings.
+			vec2 corner=q-vec2(6.99,6.99);
+			float tactile=1.-smoothstep(.36-width,.36+width,max(abs(corner.x),abs(corner.y)));
+			vec2 stud=(fract((corner+.36)/.06)-.5)*.06;
+			float crown=(1.-smoothstep(.008,.016+width,length(stud)))*near_detail;
+			tint=mix(tint,vec3(.59,.331,.074)*(.83+.26*crown),tactile);
+			bump+=stud*24.*crown*tactile;
 			vec2 lid=q-vec2(7.16,15.7);
 			float radius=length(lid);
 			float iron=1.-smoothstep(.32-width,.32+width,radius);
@@ -113,12 +147,24 @@ void fragment(){
 			bevel*=1.-iron;
 			bump=mix(bump,lid*ring+grain*.4,iron);
 		}else if(curb){
-			tone*=.72+.32*grit.a+.17*smoothstep(.1,.16,world.y);
+			vec2 lane=abs(mod(world.xz+24.,48.)-24.);
+			float block_gap=abs(fract(max(lane.x,lane.y)*.83)-.5);
+			float cut=1.-smoothstep(.002,.009+width,block_gap);
+			float chip=smoothstep(.57,.74,.65*grit.a+.35*patina.a);
+			tone*=.64+.32*grit.a+.19*smoothstep(.1,.16,world.y)-.48*cut*near_detail-.23*chip;
+			float lip=1.-smoothstep(.0,.04+pixel,abs(min(lane.x,lane.y)-6.37));
+			bump+=sign(mod(world.xz+24.,48.)-24.)*(lane.x<lane.y?vec2(-1.,0.):vec2(0.,-1.))*lip*.53;
+			rough-=.13*lip;
 		}else{
 			// Vertical rain marks and splashback at the foot of masonry.
 			float runoff=texture(mineral,p*vec2(.48,.038)).a;
 			float base_dirt=1.-smoothstep(.16,.88+.64*grit.a,world.y);
 			tone*=1.-.26*base_dirt-.32*smoothstep(.48,.75,runoff+.16*variation);
+			// Dust collects below the coping, and runoff trails the sill.
+			float soffit=(1.-smoothstep(.0,.46,overhang))*(up?0.:1.);
+			float trail=smoothstep(.5,.69,runoff+.12*variation)*(1.-smoothstep(.04,.69,mod(4.45-world.y,2.55)));
+			tone*=1.-.27*soffit-.16*trail;
+			rough+=.08*soffit-.11*trail;
 			if(panel){
 				metal=.56;
 				bump*=.23;
@@ -132,7 +178,7 @@ void fragment(){
 		tone*=1.-fade*((kind==2?.23:.51)*seam+.13*bevel);
 		bump+=sign(f)*(edge.x<edge.y?vec2(1.,0.):vec2(0.,1.))*bevel*.41*fade;
 		rough+=.13*seam-.16*damp+.58*pores;
-		ao=up?1.:.56+.44*smoothstep(.14,.85,world.y);
+		ao*=up?1.:.56+.44*smoothstep(.14,.85,world.y);
 		ao*=1.-.24*seam*fade;
 	}
 	METALLIC=metal;

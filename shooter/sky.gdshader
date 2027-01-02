@@ -15,6 +15,10 @@ void sky(){
 	upper=mix(upper,cloud_light+vec3(1.,.81,.55)*silver,cloud*.95);
 	upper+=vec3(1.,.74,.42)*(.16*pow(sun,7.)+1.9*pow(sun,120.)+10.5*smoothstep(.99986,.99997,sun));
 	upper+=vec3(.18,.11,.07)*pow(sun,2.5)*.12;
-	vec3 bounce=mix(vec3(.27,.22,.18),vec3(.68,.70,.75),smoothstep(-.75,0.,v.y));
+	// Warm ground return transitions to cooler skylight near the horizon.
+	// Broad layers leave a readable horizon behind the distant roofline.
+	vec3 bounce=mix(vec3(.22,.18,.15),vec3(.56,.62,.71),smoothstep(-.75,0.,v.y));
+	float haze=1.-smoothstep(.015,.245,h);
+	upper=mix(upper,vec3(.64,.717,.79)+vec3(.24,.17,.09)*silver,.44*haze);
 	COLOR=mix(bounce,upper,smoothstep(-.03,.02,v.y));
 }

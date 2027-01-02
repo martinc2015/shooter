@@ -21,3 +21,16 @@ godot --headless --audio-driver Dummy -s tests/visual_gallery/ambient_profiles.g
 
 Verifica cantidades por preset, reutilización de lote, ausencia de sombras propias y vector solar, sin generar una partida.
 La vista `ambient-close` fija únicamente dos semillas a escala natural para inspeccionar la forma de una hoja y una mota. No representa la densidad del perfil.
+
+## Inspección de los 40 perfiles activos
+
+En Windows ejecutá en escritorio privado con el editor 4.7.2. Reemplazá el primer argumento por la ruta absoluta del ejecutable. El prefijo de salida debe apuntar a una carpeta existente. Se guardan seis PNG de 1920 × 1080 por renderizador.
+
+```powershell
+python tests/run_isolated_render.py RUTA_ABSOLUTA_AL_EXE --audio-driver Dummy --path . -s tests/visual_gallery/profiles.gd -- .godot/retratos
+python tests/run_isolated_render.py RUTA_ABSOLUTA_AL_EXE --audio-driver Dummy --path . --rendering-method gl_compatibility -s tests/visual_gallery/profiles.gd -- .godot/retratosGL
+```
+
+La lámina de rostros usa una proyección ortográfica con perfiles 00 a 39 de izquierda a derecha y de arriba abajo. Los acercamientos usan 01, 07, 10, 22 y 35 con la misma semilla de vestuario para aislar diferencias entre mallas. La galería fuerza detalle de piel para inspección. Medí el rendimiento aparte en la ciudad.
+
+La prueba `render_contract.gd` comprueba los lotes de marcos y el apoyo. Para verificar además la precisión de fase, cadencia y adornos, usá los mismos comandos de arriba con `-s tests/visual_gallery/render_contract.gd`. En headless el motor no devuelve los atributos de instancia de la GPU y esa parte se omite.

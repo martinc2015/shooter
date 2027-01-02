@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled;
 uniform bool fine_detail = false;
 uniform bool shooter = false;
+uniform bool direct_phase = false;
 uniform bool filtered_skin = false;
 uniform vec2 detail_range = vec2(5.,13.);
 uniform bool portrait = false;
@@ -52,6 +53,25 @@ mat4 rag(int part,int row){
 	int x=3*part;
 	return transpose(mat4(texelFetch(rag_pose,ivec2(x,row),0),texelFetch(rag_pose,ivec2(x+1,row),0),texelFetch(rag_pose,ivec2(x+2,row),0),vec4(0,0,0,1)));
 }
+// Bind-space sculpt, in metres. Apply the same displacement field to lids,
+// brows and eyes. The two independent shape axes avoid scaling a whole face.
+vec3 sculpt_face(vec3 p,float build,float profile,float expression){
+	float x=abs(p.x);
+	float front=smoothstep(.067,.124,p.z);
+	float cheek=(1.-smoothstep(.009,.041,length(vec2(x-.048,p.y-1.615))))*front;
+	float jaw=(1.-smoothstep(.016,.07,abs(p.y-1.566)))*smoothstep(.004,.065,p.z);
+	float nose=(1.-smoothstep(.006,.024,x))*(1.-smoothstep(.004,.042,abs(p.y-1.613)))*front;
+	float lip=(1.-smoothstep(.009,.034,x))*(1.-smoothstep(.003,.021,abs(p.y-1.584)))*front;
+	float brow=(1.-smoothstep(.004,.023,abs(p.y-1.666)))*front;
+	float ear=smoothstep(.065,.087,x)*(1.-smoothstep(.012,.047,abs(p.y-1.62)));
+	float corner=lip*smoothstep(.002,.021,x);
+	vec3 offset=vec3(
+		p.x*(jaw*.105*build+cheek*.076*profile+nose*.21*build+lip*.14*profile+ear*.048*build),
+		.005*profile*nose-.007*build*jaw+.003*brow*(profile+sign(p.x)*expression)
+			+corner*(.005*expression+.0016*sign(p.x)),
+		.007*profile*nose+.005*cheek*build+.003*lip*(1.-profile)+.005*jaw*build);
+	return offset*smoothstep(1.515,1.55,p.y);
+}
 void vertex(){
 	// One coverage value for the whole walker, including eyes, hair and clothing.
 	float proximity=distance(CAMERA_POSITION_WORLD.xz,MODEL_MATRIX[3].xz)/length(MODEL_MATRIX[0].xyz);
@@ -61,12 +81,24 @@ void vertex(){
 	style=mod(floor(UV2.x/256.0),64.);
 	fabric=floor(UV2.y/256.0);
 	adornment=round(INSTANCE_CUSTOM.a*128.0);
+	float turn=filtered_skin?(INSTANCE_CUSTOM.a*128.-adornment)*2.66667:0.;
 	float palette_seed=fract(INSTANCE_CUSTOM.b*4.);
 	wardrobe=floor(min(INSTANCE_CUSTOM.b,.999)*4.);
 	float identity=shooter?palette_seed:INSTANCE_CUSTOM.r;
 	variation=fract(identity*5.7+palette_seed*.71+style*.37);
 	float personality=variation*2.-1.;
+	bool down=INSTANCE_CUSTOM.g<0.;
+	float animation_time=walk_time<0.?TIME:walk_time;
+	float profile=fract(style*.618034+identity*.74)*2.-1.;
 	if(shooter && !low_detail){
+		if(VERTEX.y>1.515){
+			float expression=.54*personality;
+			if(!down) expression+=.42*sin(animation_time*.93+identity*37.);
+			VERTEX+=sculpt_face(VERTEX,personality,profile,expression);
+			// Move roots and scalp together. A lateral shift of hair alone
+			// uncovers the temple on the closely cropped profiles.
+			VERTEX.x+=.021*profile*smoothstep(1.675,1.775,surface_pos.y);
+		}
 		// Shape head, neck, accessories and scalp as one volume in bind space.
 		float head_mask=smoothstep(1.49,1.6,VERTEX.y);
 		float jaw=head_mask*(1.-smoothstep(1.55,1.65,VERTEX.y));
@@ -80,11 +112,28 @@ void vertex(){
 			vec3 radial=normalize(VERTEX-vec3(0.,1.614,.022));
 			NORMAL=normalize(mix(NORMAL,radial,clamp(.34*crown,0.,.35)));
 			VERTEX+=radial*(.003+.003*variation)*crown;
+			// Asymmetric crown and a separate weight for the loose lengths.
+			float fringe=smoothstep(.055,.14,surface_pos.z)*smoothstep(1.658,1.71,surface_pos.y);
+			float part=surface_pos.x-.037*profile;
+			float tuft=sin(part*196.+surface_pos.z*38.+style);
+			VERTEX.y+=smoothstep(1.69,1.776,surface_pos.y)*(.028*variation+.004*tuft);
+			VERTEX.y-=fringe*(.006+.005*sin(42.*part));
+			VERTEX.z+=fringe*(.008+.002*tuft);
+			float tips=1.-smoothstep(1.31,1.57,surface_pos.y);
+			VERTEX.y+=tips*(.094*profile+.012*tuft);
+			VERTEX.x+=tips*profile*.025;
 		}
 		if(fabric==1.){
 			float tension=smoothstep(.0,.14,abs(VERTEX.x));
 			float fold=.0016*sin(VERTEX.y*96.+VERTEX.x*31.+style)*tension;
 			VERTEX+=NORMAL*(.0019+fold);
+		}
+		// Relax distal fingers toward the palm, leaving the wrist and thumb web fixed.
+		if(fabric==0. && abs(surface_pos.x)>.235 && surface_pos.y<1.01){
+			float curl=smoothstep(.218,.364,surface_pos.z)*smoothstep(.235,.266,abs(surface_pos.x));
+			float amount=curl*(.014+.018*variation);
+			VERTEX.x-=sign(VERTEX.x)*amount;
+			VERTEX.z-=curl*amount*.45;
 		}
 	}
 	if(!low_detail){
@@ -111,23 +160,25 @@ void vertex(){
 		VERTEX.x*=1.-.024*smoothstep(.91,.946,y)*(1.-smoothstep(.964,1.015,y))*torso;
 	}
 	}
-	bool down=INSTANCE_CUSTOM.g<0.;
-	float animation_time=walk_time<0.?TIME:walk_time;
 	float gait_freq=down?0.:max(abs(INSTANCE_CUSTOM.g),.01);
 	float speed_visual=clamp((gait_freq-.72)/.72,0.,1.);
 	float move_amount=down?0.:smoothstep(.05,.35,gait_freq);
 	if(!low_detail && !down && VERTEX.y>1.5 && (fabric<.5 || fabric>5.5)){
 		float period=3.1+2.2*variation;
-		float elapsed=mod(animation_time+identity*period+style*.47,period);
-		float close=smoothstep(.0,.065,elapsed)*(1.-smoothstep(.083,.207,elapsed));
+		// Alternate intervals and opening durations without resetting the clock.
+		float elapsed=mod(animation_time+identity*period+style*.47,2.*period);
+		if(elapsed>period*.79) elapsed-=period*.79;
+		float close=smoothstep(.0,.056,elapsed)*(1.-smoothstep(.076,.188+.055*variation,elapsed));
 		VERTEX+=CUSTOM0.xyz*close;
 	}
 	// Distance travelled per stride already includes the instance scale.
-	float phase=fract(down ? -1.-INSTANCE_CUSTOM.g : animation_time*INSTANCE_CUSTOM.g+INSTANCE_CUSTOM.r)*float(walk_frames);
+	float cycle=direct_phase?INSTANCE_CUSTOM.r:animation_time*INSTANCE_CUSTOM.g+INSTANCE_CUSTOM.r;
+	float phase=fract(down ? -1.-INSTANCE_CUSTOM.g : cycle)*float(walk_frames);
 	float gait_phase=phase*(6.28318530718/float(walk_frames));
 	float posture=variation-.5;
 	if(!low_detail && !down && VERTEX.y>1.52){
-		float glance=(.06+.06*variation)*sin(animation_time*(.62+.18*variation)+identity*29.)*smoothstep(1.52,1.60,VERTEX.y);
+		float look=animation_time*(.62+.18*variation)+identity*29.;
+		float glance=((.09+.12*variation)*sin(look)*smoothstep(.10,.74,sin(look*.61+style))-.17*turn)*smoothstep(1.52,1.60,VERTEX.y);
 		float nod=.006*sin(animation_time*(.92+.16*personality)+identity*13.)*smoothstep(1.56,1.72,VERTEX.y);
 		mat2 yaw=mat2(vec2(cos(glance),sin(glance)),vec2(-sin(glance),cos(glance)));
 		VERTEX.xz=yaw*(VERTEX.xz-vec2(0,.04))+vec2(0,.04);
@@ -194,6 +245,19 @@ void vertex(){
 		float limb=smoothstep(.72,.92,VERTEX.y)*(1.-smoothstep(1.42,1.60,VERTEX.y))*step(.14,abs(VERTEX.x));
 		VERTEX.x+=sign(VERTEX.x)*(.0015+.0025*speed_visual)*sin(gait_phase*2.+.4)*limb*move_amount;
 		if(shooter){
+			float hurry=smoothstep(1.38,2.1,gait_freq);
+			// The shoulder drops opposite the loaded hip. Forearm flexion
+			// follows the elbow weight, never the position of a nearby thigh.
+			float load=sin(gait_phase-.16)*move_amount;
+			float bank=(.046+.025*profile)*load*upper*(1.-.83*head);
+			VERTEX.y+=bank*VERTEX.x;
+			NORMAL.x-=bank*NORMAL.y;
+			float forearm=(1.-smoothstep(.96,1.17,surface_pos.y))*smoothstep(.19,.26,abs(surface_pos.x))*smoothstep(.67,.82,surface_pos.y);
+			float flex=forearm*(.014+.025*variation+.084*hurry)*move_amount;
+			VERTEX.y+=flex*(.78+.22*sign(VERTEX.x)*load);
+			VERTEX.z-=flex*.52;
+			VERTEX.x+=load*(.009+.005*profile)*(lower-.58*upper);
+			VERTEX.x-=.029*turn*upper;
 			float reach=limb*smoothstep(.14,.27,abs(VERTEX.x));
 			// Counter-rotate the upper body against the supporting hip.
 			// Keep the phase, planted foot, root and down poses untouched.
@@ -378,8 +442,8 @@ void fragment(){
 		}
 	}
 	if(fabric>4.5){
-		vec3 base=mod(style,3.)==0.?vec3(.185,.101,.067):vec3(.225,.142,.092);
-		tint=mix(base,tint*.6,tex.a*.8);
+		vec3 base=mix(vec3(.101,.061,.042),vec3(.198,.129,.075),variation);
+		tint=mix(base,tint*.6,tex.a*.75)*(fabric>5.5?.85:1.);
 	}
 	// The eye tile has a separate iris for each side.
 	if(fabric>3.5 && fabric<4.5){
@@ -395,12 +459,18 @@ void fragment(){
 		float glint=1.-smoothstep(.009,.022,length(eye-vec2(-.032,-.04)));
 		tint+=vec3(.62,.71,.79)*glint;
 		if(shooter){
-			float spoke=sin(atan(eye.y,eye.x)*31.+radius*42.);
-			vec3 iris_tone=mix(vec3(.073,.14,.13),vec3(.245,.112,.04),variation);
-			vec3 radial=iris_tone*(.84+.24*spoke)*pupil*(1.-smoothstep(.077,.105,radius));
-			tint=mix(vec3(.56,.535,.47),radial+.004,iris);
-			tint*=.64+.36*smoothstep(-.09,.01,eye.y);
-			tint+=vec3(.92,.95,1.)*glint;
+			float spoke=sin(atan(eye.y,eye.x+.00001)*31.+radius*42.);
+			vec3 iris_tone=mix(vec3(.046,.112,.104),vec3(.139,.06,.023),smoothstep(.08,.45,variation));
+			float pupil_edge=smoothstep(.038,.052,radius);
+			vec3 radial=iris_tone*(.86+.25*spoke)*pupil_edge*(1.-smoothstep(.082,.109,radius));
+			tint=mix(vec3(.38,.343,.30),radial+.006,1.-smoothstep(.115,.128,radius));
+			tint*=.37+.63*smoothstep(-.076,.043,eye.y);
+			// Reconstruct a smooth corneal dome on the low-poly eyeball.
+			vec2 slope=clamp(eye*3.7,vec2(-.8),vec2(.8));
+			vec3 dome=normalize(vec3(slope.x,-slope.y,1.));
+			float sky=pow(max(0.,dot(dome,normalize(vec3(-.18,.26,1.)))),68.);
+			tint+=vec3(.16,.19,.22)*sky*detail+vec3(.41,.45,.49)*glint*detail;
+			if(OUTPUT_IS_SRGB) tint=sqrt(tint);
 		}
 	}
 	EMISSION=vec3(0.);
@@ -428,7 +498,7 @@ void fragment(){
 			float socket=1.-smoothstep(.25,1.22,length(orbit));
 			float blush=1.-smoothstep(.01,.041,length(vec2(abs(p.x)-.044,p.y-1.611)));
 			tint*=mix(vec3(.81,.72,.67),vec3(.99,.94,.92),variation);
-			tint*=1.-.26*socket*face;
+			tint*=1.-.14*socket*face;
 			tint*=1.+face*blush*vec3(.048,-.071,-.086);
 			tint*=.74+.26*smoothstep(1.48,1.56,p.y)+.26*(1.-smoothstep(1.37,1.48,p.y));
 			rough=clamp(.67-.095*micro.b-.09*face+.1*socket,.52,.82);
@@ -441,13 +511,29 @@ void fragment(){
 				float facial_detail=face*detail;
 				float lip=1.-smoothstep(.4,1.,length(vec2(p.x/.027,(p.y-1.586)/.009)));
 				float brow=1.-smoothstep(.22,1.1,length((orbit-vec2(0.,1.12))*vec2(.92,2.65)));
-				tint*=1.-facial_detail*(lip*vec3(.04,.24,.19)+.18*brow);
+				float male=mod(style,2.);
+				float age=step(20.,style)*.33+step(9.5,mod(style,20.))*(1.-step(11.5,mod(style,20.)))*.67;
+				float muzzle=1.-smoothstep(.021,.044,abs(p.x));
+				float beard=smoothstep(1.53,1.561,p.y)*(1.-smoothstep(1.561,1.585,p.y-.016*muzzle));
+				beard=max(beard,smoothstep(.027,.056,abs(p.x))*(1.-smoothstep(1.578,1.634,p.y)));
+				float stubble=beard*male*(1.-lip)*smoothstep(.19,.71,fract(style*.317+variation*.6));
+				float line=1.-smoothstep(.0,.004,abs(p.y-1.583-.002*cos(p.x*215.)));
+				float trough=1.-smoothstep(.001,.006,abs(p.y-1.624-.13*abs(p.x)));
+				tint*=1.-facial_detail*(lip*vec3(.06+.08*line,.24,.19)+.13*brow+.20*age*trough*socket);
+				tint*=1.-facial_detail*stubble*vec3(.35,.29,.24)*(.83+.64*micro_noise);
+				float nose_zone=1.-smoothstep(.006,.022,abs(p.x));
+				rough-=facial_detail*(.11*nose_zone+.14*lip);
+				spec+=.07*facial_detail*cheek;
 				spec+=facial_detail*(.075*bridge+.045*lip);
 				tint*=1.+facial_detail*(cheek*vec3(.058,.023,-.017)+bridge*vec3(.036,.030,.025)-temple*vec3(.034,.048,.047));
 				rough=clamp(rough+facial_detail*(.061*cheek-.043*bridge),.49,.84);
 			}
-			EMISSION+=tint*vec3(.084,.043,.032)*soft;
-			rim=.18;
+			// Diffuse return at thin edges. Keep shadow colour coupled to illumination.
+			float ear=smoothstep(.067,.087,abs(p.x))*smoothstep(1.555,1.616,p.y);
+			tint*=1.+vec3(.36,.073,.034)*soft*(.54+ear);
+			float value=dot(tint,vec3(.24,.67,.09));
+			tint*=1.+.51*(1.-smoothstep(.018,.105,value));
+			rim=.105;
 		}
 		if(fine_detail){
 			// Attenuate pore detail once the pixel footprint exceeds a millimetre.
@@ -472,7 +558,9 @@ void fragment(){
 		float leather=step(2.,mod(style,4.));
 		rough=mix(.93,mix(.64,.41,leather),upper);
 		spec=mix(.14,.42,upper);
-		tint*=mix(.64,1.05,upper);
+		float welt=1.-smoothstep(.001,.004+fwidth(p.y),abs(p.y-.029));
+		tint*=mix(.61,1.05,upper)*(1.-.36*welt*detail);
+		rough-=.13*welt*detail;
 		tint*=1.-.13*smoothstep(.099,.15,p.y);
 		tint*=1.-smoothstep(.087,.123,p.y)*leather*.55;
 		if(leather>.5 && tex.r>.6 && tex.b>.52) tint*=vec3(.21,.15,.11);
@@ -507,6 +595,13 @@ void fragment(){
 			float crown=smoothstep(1.50,1.62,p.y);
 			sheen=(.56*sheen+.32*band*clump)*crown;
 			tint+=sqrt(max(tint,vec3(0.)))*vec3(.044,.035,.029)*band*clump*detail;
+			// Directional response around the fibre axis, anchored to the scalp.
+			vec3 axis=normalize(dFdy(VERTEX)*dFdx(sweep)-dFdx(VERTEX)*dFdy(sweep)+vec3(1e-10));
+			vec3 fiber=cross(axis,NORMAL);
+			float shine=1.-abs(dot(fiber,VIEW)+.14*locks);
+			shine=pow(max(shine,0.),6.)*detail*clump;
+			tint+=sqrt(max(tint,vec3(0.)))*vec3(.155,.128,.106)*shine;
+			NORMAL=normalize(NORMAL+axis*(.16*strand+.078*locks)*detail);
 		}
 		tint+=sqrt(max(tint,vec3(.0)))*vec3(.19,.158,.123)*sheen*detail*(1.+.42*locks);
 		tint*=1.+.13*detail*locks;
@@ -658,7 +753,23 @@ void fragment(){
 		NORMAL=normalize(NORMAL-.0016*detail*gradient*sign(det)/max(abs(det),1e-9));
 		float grazing=1.-clamp(dot(NORMAL,VIEW),0.,1.);
 		tint+=tint*(.045*detail)*grazing*grazing;
-		rough=clamp(rough+.056*detail*folds,.55,.95);
+		float denim=blue*(1.-smoothstep(.82,.98,p.y));
+		float shell=step(2.5,wardrobe)*smoothstep(1.,1.22,p.y);
+		float edge=1.-smoothstep(.002,.006+width,abs(p.y-.95));
+		float hem=edge*(1.-smoothstep(.14,.19,sx));
+		float metal=0.;
+		float placket=0.;
+		float shirt=mod(style,20.);
+		if((shirt==3. || shirt==11. || shirt==19.) && wardrobe==0.){
+			float front=smoothstep(.075,.116,p.z)*smoothstep(.94,1.,p.y)*(1.-smoothstep(1.35,1.4,p.y));
+			placket=(1.-smoothstep(.002,.005+width,abs(sx-.014)))*front;
+			vec2 button=vec2(p.x,fract((p.y-.014)*11.)/11.-.04545);
+			metal=(1.-smoothstep(.004,.006+width,length(button)))*front;
+		}
+		tint*=1.-(.35*hem+.28*placket)*detail;
+		tint=mix(tint,vec3(.26,.24,.21),metal*detail);
+		spec+=detail*(.16*shell+.24*metal+.035*denim);
+		rough=clamp(rough+detail*(.072*folds+.067*denim-.19*shell-.39*metal),.31,.95);
 	}
 	float rough_map = 1.0;
 	if(use_pbr_maps){

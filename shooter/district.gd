@@ -8,6 +8,11 @@ const AIRBORNE_WEB := [0, 22, 38, 50]
 var airborne: MultiMeshInstance3D
 var center := Vector3.ZERO
 var panes := {}
+var reveals := {}
+var street_normal := Vector2.ZERO
+var frame_tint := Color.WHITE
+var business := 0
+var relief_batches: Array[MultiMeshInstance3D] = []
 var covers := {}
 var windows := preload("res://shooter/windows.gd").new()
 var accents := {}
@@ -45,7 +50,7 @@ func setup(city) -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_white = 5.2
 	env.tonemap_exposure = .90
-	env.ambient_light_sky_contribution = .70
+	env.ambient_light_sky_contribution = .78
 	env.ambient_light_color = Color("#e4eaf1")
 	env.adjustment_enabled = true
 	env.adjustment_brightness = 1.01
@@ -134,9 +139,9 @@ func configure(city,level: int,advanced: bool) -> void:
 	# Compatibility loses more detail in deep shade after tone mapping.
 	city.sun.shadow_opacity = .86 if fill and city.graphics.web else 1.0
 	env.ssao_enabled = advanced and level >= 1
-	env.ssao_radius = .57
-	env.ssao_intensity = 2.62
-	env.ssao_light_affect = .23
+	env.ssao_radius = .48
+	env.ssao_intensity = 2.74
+	env.ssao_light_affect = .29
 	env.ssao_detail = .85
 	env.ssil_enabled = ultra
 	env.ssil_intensity = .78
@@ -153,18 +158,18 @@ func configure(city,level: int,advanced: bool) -> void:
 	env.volumetric_fog_anisotropy = .35
 	env.fog_density = .0010 if ultra else (.0017 if level >= 1 else .0019)
 	env.fog_aerial_perspective = .48 if level >= 2 else .36
-	env.fog_sun_scatter = .12
+	env.fog_sun_scatter = .095
 	env.fog_light_color = Color("#b0c2d6")
 	env.glow_enabled = advanced and level >= 1
-	env.glow_intensity = .36 if level >= 2 else (.20 if level == 1 else .12)
+	env.glow_intensity = .24 if level >= 2 else (.20 if level == 1 else .12)
 	env.glow_strength = .84
-	env.glow_bloom = .03 if ultra else (.018 if level >= 2 else .0)
+	env.glow_bloom = .014 if ultra else (.009 if level >= 2 else .0)
 	env.glow_hdr_threshold = 1.28 if ultra else 1.38
 	env.adjustment_brightness = 1.015 if level >= 2 else 1.0
 	env.adjustment_contrast = (1.04 if advanced else 1.0) if fill else (1.08 if level == 3 else 1.06)
-	env.adjustment_saturation = 1.05 if level >= 2 else 1.02
+	env.adjustment_saturation = 1.0
 	city.sun.shadow_bias = .018
-	city.sun.shadow_normal_bias = .85
+	city.sun.shadow_normal_bias = .64
 	city.sun.shadow_blur = 1.18 if level >= 2 else .68
 	city.sun.light_energy = 2.12 if level >= 2 else 2.06
 	city.sun.directional_shadow_split_1 = .072
@@ -181,6 +186,8 @@ func configure(city,level: int,advanced: bool) -> void:
 	city.get_node("Peatones").configure_shooter(blocks,level)
 	_configure_airborne(level, city.graphics.web)
 	windows.shards.quality = level
+	for detail in relief_batches:
+		detail.lod_bias = ([.24,.35,.55,.8] if city.graphics.web else [.48,.8,1.2,1.8])[level]
 
 func _configure_airborne(level: int, web: bool) -> void:
 	var count: int = (AIRBORNE_WEB if web else AIRBORNE_NATIVE)[level]
@@ -223,7 +230,19 @@ func pane(cell: Vector2i,p: Vector3,size: Vector3,mat: String) -> void:
 	var tf := Transform3D(b.scaled_local(Vector3(width,size.y,1)),p+normal*minf(size.x,size.z)*.5)
 	if not panes.has(cell):
 		panes[cell] = []
+	# Projecting reveals only on the two street elevations. Leave the
+	# ballistic plane, registration order and perforation mask untouched.
+	if normal.x*street_normal.x+normal.z*street_normal.y>0.:
+		if not reveals.has(cell):
+			reveals[cell] = []
+		var depth := 1.65 if p.y<3. else 1.22
+		var casing := Transform3D(tf.basis.scaled_local(Vector3(1,1,depth)),tf.origin)
+		reveals[cell].append([casing,frame_tint])
 	var seed := fposmod(p.x*11.41+p.y*17.77+p.z*3.117,1.)
+	if p.y<3.:
+		# Six bits of seed plus two of shop type, robust to GL byte rounding.
+		var use := business if x else (business+2)%4
+		seed = (float(64*use)+floorf(seed*64.))/255.
 	var heat := .5 if mat=="window_warm" else (1. if mat=="window_cool" else .0)
 	panes[cell].append([tf,windows.register(tf,Color(seed,1. if p.y<3. else 0.,heat))])
 
@@ -323,6 +342,10 @@ func _street_entry(front: Transform3D, length: float, typ: int) -> void:
 
 func tower(cell: Vector2i,p: Vector3,w: float,d: float,h: float,sx: float,sz: float,typ: int) -> void:
 	center = p
+	street_normal = Vector2(sx,sz)
+	business = typ
+	var pigment: Color = [Color("#b6aa96"),Color("#766457"),Color("#ccb395"),Color("#455764")][typ]
+	frame_tint = pigment.darkened(.14*fposmod(p.x*.081+p.z*.13,1.)).srgb_to_linear()
 	# Convex interior only. The stepped upper floors do not fill the footprint.
 	var hull := BoxOccluder3D.new()
 	hull.size = Vector3(w-.7,3.84+h*.72,d-.7)
@@ -341,6 +364,14 @@ func tower(cell: Vector2i,p: Vector3,w: float,d: float,h: float,sx: float,sz: fl
 	box(cell,roof,Vector3(w*.12,h+1.2,0),Vector3(w*.28,.9,d*.22),Color("#7f8688"))
 	box(cell,roof,Vector3(-w*.18,h+1.0,d*.08),Vector3(w*.16,.5,d*.14),Color("#6f777a"))
 	box(cell,roof,Vector3(0,h+.45,0),Vector3(w*.92,.12,d*.92),stone.darkened(.15))
+	for side in [-1,1]:
+		box(cell,roof,Vector3(0,h+.65,d*.45*side),Vector3(w*.916,.32,.11),metal)
+		box(cell,roof,Vector3(w*.452*side,h+.65,0),Vector3(.11,.32,d*.90),metal)
+	if typ == 2 and h<36.:
+		var aerial := roof.translated_local(Vector3(-w*.24,h+.6,d*.23))
+		box(cell,aerial,Vector3(0,1.58,0),Vector3(.05,3.16,.05),metal)
+		for y in [2.43,2.78,3.12]:
+			box(cell,aerial,Vector3(0,y,0),Vector3(1.28,.045,.045),dark)
 	for face in 2:
 		var normal := Vector3(0,0,sz) if face == 0 else Vector3(sx,0,0)
 		var length := w if face == 0 else d
@@ -352,7 +383,27 @@ func tower(cell: Vector2i,p: Vector3,w: float,d: float,h: float,sx: float,sz: fl
 		# Limestone plinth, fascia and recessed fluted pilasters.
 		box(cell,tf,Vector3(0,.3,.03),Vector3(length,.28,.15),dark)
 		box(cell,tf,Vector3(0,3.61,.055),Vector3(length,.64,.14),paint)
-		box(cell,tf,Vector3(0,1.72,.03),Vector3(length,.06,.09),stone.darkened(.12))
+		var facade_h := h*.72
+		var bays := (length-.55)/5.
+		# Office fins, residential piers and articulated stone capitals.
+		var pier: Color = [stone,Color("#9e988e"),Color("#8f6552"),metal][typ]
+		for bay in 6:
+			if typ==2 and bay in [1,2,3,4]:
+				continue
+			if typ==1 and bay in [1,4]:
+				continue
+			var at := (bay-2.5)*bays
+			var depth := .47 if typ==3 else .29
+			var breadth := .105 if typ==3 else (.39 if typ==0 else .24)
+			box(cell,tf,Vector3(at,4.05+facade_h*.5,-.29+depth*.5),Vector3(breadth,facade_h,depth),pier)
+			if typ==0:
+				box(cell,tf,Vector3(at,4.47,-.08),Vector3(.51,.38,.48),stone.darkened(.17))
+				box(cell,tf,Vector3(at,3.84+facade_h,-.12),Vector3(.57,.31,.43),stone)
+		box(cell,tf,Vector3(0,4.19,-.015),Vector3(length+.41,.11,.46),pier)
+		box(cell,tf,Vector3(0,4.30,-.064),Vector3(length+.19,.08,.34),dark)
+		if typ!=3:
+			box(cell,tf,Vector3(0,4.17+facade_h,.038),Vector3(length+.46,.17,.52),pier)
+			box(cell,tf,Vector3(0,4.33+facade_h,.12),Vector3(length+.62,.14,.61),stone)
 		for signum in [-1,1]:
 			var x: float = (length*.5-.47)*signum
 			box(cell,tf,Vector3(x,1.93,.084),Vector3(.58,3.66,.19),stone)
@@ -375,7 +426,19 @@ func tower(cell: Vector2i,p: Vector3,w: float,d: float,h: float,sx: float,sz: fl
 			box(cell,tf,Vector3(0,3.61,.68),Vector3(length*.52,.65,.12),dark)
 			# Awnings and storefront depth near street level.
 			barrier(cell,tf,Vector3(0,2.48,.86),Vector3(length*.82,.09,1.18),paint.darkened(.08))
-			box(cell,tf,Vector3(0,2.12,.24),Vector3(length*.84,.04,.42),stone)
+			# Keep the valance above the display instead of bisecting it.
+			var reach := length*.82
+			for side in [-1,1]:
+				var brace := tf.translated_local(Vector3(side*reach*.475,2.71,.82))
+				brace.basis = brace.basis.rotated(tf.basis.x,.41)
+				box(cell,brace,Vector3.ZERO,Vector3(.042,.043,1.36),dark)
+			box(cell,tf,Vector3(0,2.402,1.43),Vector3(reach,.15,.06),paint)
+			if typ in [0,1]:
+				for stripe in 12:
+					var column := (stripe-5.5)*reach/12.
+					box(cell,tf,Vector3(column,2.402,1.447),Vector3(reach/24.,.15,.036),stone)
+					box(cell,tf,Vector3(column,2.48,.86),Vector3(reach/24.,.098,1.19),stone)
+			box(cell,tf,Vector3(0,2.355,.17),Vector3(reach,.075,.16),dark)
 			for side in [-1,1]:
 				box(cell,tf,Vector3(side*length*.38,1.2,.34),Vector3(.10,2.1,.16),dark)
 			if p.length()<70:
@@ -397,13 +460,20 @@ func tower(cell: Vector2i,p: Vector3,w: float,d: float,h: float,sx: float,sz: fl
 				box(cell,bal,Vector3((rail-1)*span*.48,.64,.964),Vector3(.065,1.05,.066),metal)
 			barrier(cell,bal,Vector3(0,1.16,.96),Vector3(span,.061,.074),metal)
 			if f <= 4:
+				for post in [-2,-1,1,2]:
+					box(cell,bal,Vector3(post*span*.16,.61,1.006),Vector3(.032,1.05,.038),metal)
+				box(cell,bal,Vector3(0,.215,.984),Vector3(span,.034,.051),dark)
 				box(cell,bal,Vector3(-span*.32,.94,.97),Vector3(1.42,.28,.36),Color("#a55b43"))
 				if not shrubs.has(cell):
 					shrubs[cell] = []
-				shrubs[cell].append([bal*Transform3D(Basis.from_scale(Vector3(.40,.24,.34)),Vector3(-span*.32,.32,1.01)),Color.WHITE])
+				shrubs[cell].append([bal*Transform3D(Basis.from_scale(Vector3(.40,.24,.34)),Vector3(-span*.32,.455,1.01)),Color.WHITE])
 			# Small AC / utility box for facade depth.
 			if f % 4 == 2:
-				box(cell,bal,Vector3(span*.28,-.42,.18),Vector3(.52,.34,.42),Color("#8e9498"))
+				var ac := bal.translated_local(Vector3(span*.28,-.42,.18))
+				box(cell,ac,Vector3.ZERO,Vector3(.69,.42,.42),Color("#b0b4ae"))
+				box(cell,ac,Vector3(-.067,0,.212),Vector3(.47,.31,.012),dark)
+				for grille in 5:
+					box(cell,ac,Vector3(-.067,.06*(grille-2),.226),Vector3(.47,.026,.035),metal)
 		# Suspended shop flag, beyond head height.
 		if face == 0 and p.length()<63. and typ%2==0:
 			continue
@@ -422,7 +492,7 @@ func tree(cell: Vector2i,p: Vector3) -> void:
 	for j in 4:
 		box(cell,t,Vector3(0,.27+.071*j,0),Vector3(2.075,.046,2.075),Color("#966646"))
 
-func batch(list: Array,mesh: Mesh,mat: Material,custom: bool,shadows: bool) -> void:
+func batch(list: Array,mesh: Mesh,mat: Material,custom: bool,shadows: bool) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.mesh = mesh
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -441,9 +511,17 @@ func batch(list: Array,mesh: Mesh,mat: Material,custom: bool,shadows: bool) -> v
 	if not shadows:
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(visual)
+	return visual
 
 func finish(city) -> void:
 	var quad := QuadMesh.new()
+	var casing := preload("res://shooter/surround.gd").new().build()
+	var trim := ShaderMaterial.new()
+	trim.shader = preload("res://shooter/joinery.gdshader")
+	trim.set_shader_parameter("mineral",Mineral)
+	for list in reveals.values():
+		relief_batches.append(batch(list,casing,trim,false,false))
+	reveals.clear()
 	for list in panes.values():
 		batch(list,quad,glass,true,false)
 	if not entry_faces.is_empty():
@@ -473,6 +551,13 @@ func finish(city) -> void:
 		accents[street_cell].append([b*Transform3D(Basis.from_scale(Vector3(.08,.42,.38)),Vector3(-.48,.22,0)),bench_mat])
 		accents[street_cell].append([b*Transform3D(Basis.from_scale(Vector3(.08,.42,.38)),Vector3(.48,.22,0)),bench_mat])
 		accents[street_cell].append([b*Transform3D(Basis.from_scale(Vector3(.28,.52,.28)),Vector3(.95,.26,.12)),bin_mat])
+		# Slats follow the original seat footprint.
+		for row in 4:
+			box(street_cell,b,Vector3(0,.48,.102*row-.155),Vector3(1.09,.022,.091),Color("#86634c"))
+		for side in [-1,1]:
+			box(street_cell,b,Vector3(.49*side,.519,0),Vector3(.042,.145,.34),Color("#343c40"))
+		box(street_cell,b,Vector3(.95,.524,.12),Vector3(.306,.047,.306),Color("#39413e"))
+		box(street_cell,b,Vector3(.95,.549,.12),Vector3(.207,.007,.209),Color("#151a18"))
 		for offset in [Vector3(0,.44,0),Vector3(.95,.26,.12)]:
 			var col := CollisionShape3D.new()
 			var box_shape := BoxShape3D.new()

@@ -84,6 +84,8 @@ var city_blocks: Array[AABB] = []
 var blockers: Array[AABB] = []
 var check_from := Vector2.INF
 var far_material: ShaderMaterial
+var contact_shadows: MultiMesh
+var contact_count := 0
 var route_tick := 0
 var sun_offset := Vector3.ZERO
 var full_shadows := false
@@ -99,6 +101,7 @@ func configure_shooter(blocks: Array[Rect2], quality: int) -> void:
 			var r := rect.grow(-1.15)
 			city_blocks.append(AABB(Vector3(r.position.x,-.1,r.position.y),Vector3(r.size.x,4.1,r.size.y)))
 		shared_material.set_shader_parameter("shooter",true)
+		shared_material.set_shader_parameter("direct_phase",true)
 		shared_material.set_shader_parameter("filtered_skin",not OS.has_feature("web"))
 		var source: Image = shared_material.get_shader_parameter("walk").get_image()
 		source.convert(Image.FORMAT_RGBAH)
@@ -107,6 +110,23 @@ func configure_shooter(blocks: Array[Rect2], quality: int) -> void:
 			strides.blit_rect(source,Rect2i(0,i*frame_count,45,frame_count),Vector2i(0,i*(frame_count+1)))
 			strides.blit_rect(source,Rect2i(0,i*frame_count,45,1),Vector2i(0,i*(frame_count+1)+frame_count))
 		shared_material.set_shader_parameter("stride",ImageTexture.create_from_image(strides))
+		contact_shadows = MultiMesh.new()
+		contact_shadows.transform_format = MultiMesh.TRANSFORM_3D
+		contact_shadows.use_custom_data = true
+		var shadow := QuadMesh.new()
+		shadow.orientation = PlaneMesh.FACE_Y
+		shadow.size = Vector2(1.3,1.54)
+		contact_shadows.mesh = shadow
+		contact_shadows.instance_count = walkers.size()
+		contact_shadows.visible_instance_count = 0
+		var patch := MultiMeshInstance3D.new()
+		patch.name = "Apoyo"
+		patch.multimesh = contact_shadows
+		patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://shooter/footing.gdshader")
+		patch.material_override = mat
+		add_child(patch)
 		far_material = shared_material.duplicate()
 		far_material.set_shader_parameter("fine_detail",false)
 		far_material.set_shader_parameter("low_detail",true)
@@ -919,9 +939,6 @@ func _process(delta: float) -> void:
 	if walkers.is_empty():
 		return
 	walk_time += delta
-	shared_material.set_shader_parameter("walk_time", walk_time)
-	if shooter:
-		far_material.set_shader_parameter("walk_time", walk_time)
 	var camera := get_viewport().get_camera_3d()
 	var planes: Array[Plane] = []
 	var shadow_planes: Array[Plane] = []
@@ -944,8 +961,14 @@ func _process(delta: float) -> void:
 				for wall in city_blocks:
 					if wall.get_center().distance_squared_to(view.origin) < 38.*38.:
 						blockers.append(wall)
+	# Advance the palette and instance roots in the same submission. Advancing
+	# just the shader on intermediate draws dragged planted shoes backwards.
+	shared_material.set_shader_parameter("walk_time", walk_time)
+	if shooter:
+		far_material.set_shader_parameter("walk_time", walk_time)
 	dirty = false
 	visible_slots.fill(0)
+	contact_count = 0
 	for npc in in_range:
 		var here: Vector2 = npc.render_pos
 		if npc.has("segment_bounds"):
@@ -969,6 +992,8 @@ func _process(delta: float) -> void:
 			if _outside_view(center, planes):
 				continue
 		_push_visible(npc, here, npc.lod)
+	if contact_shadows:
+		contact_shadows.visible_instance_count = contact_count
 	segmented.finish()
 	for style in range(variant_count*3):
 		if visible_slots[style] > 0:
@@ -1032,10 +1057,25 @@ func _push_visible(npc: Dictionary, here: Vector2, level: int) -> void:
 		rot = pose.basis
 		origin = pose.origin
 	if gait.g >= 0.0 and npc.has("stride_phase"):
-		# Repack the phase seed so the shader stride matches the accumulator
-		# (and therefore the wound travel speed) exactly.
+		# Direct normalized phase avoids multiplying a half-precision rate
+		# by an ever growing clock in Compatibility. Keep the legacy seed
+		# for non-shooter galleries that drive the clock independently.
 		var ahead := deferred[npc.serial] if shooter else .0
-		gait.r = fposmod(float(npc.stride_phase)+(ahead-walk_time)*gait.g,1.0)
+		if shooter and (npc.has("panic") or npc.has("limp_legs") or npc.has("speed_factor")):
+			# Preserve the accumulator. Only pass the actual rate to secondary
+			# motion and extrapolate deferred walkers at their travel speed.
+			gait.g = npc.route_velocity.length()/(1.23*float(npc.wide))
+		if shooter and level == 0 and not OS.has_feature("web"):
+			# Fractional part below half a mark. Web can quantize to bytes.
+			gait.a += clampf(npc.get("yaw_rate",0.),-3.,3.)/1024.
+		gait.r = fposmod(float(npc.stride_phase)+(ahead if shooter else -walk_time)*gait.g,1.0)
+	elif shooter and gait.g>=0.:
+		gait.r = fposmod(walk_time*gait.g+gait.r,1.)
+	if contact_shadows and level<2 and gait.g>=0. and not npc.has("panic"):
+		var patch := Transform3D(rot,origin+Vector3.UP*.004)
+		contact_shadows.set_instance_transform(contact_count,patch)
+		contact_shadows.set_instance_custom_data(contact_count,Color(gait.r,0,0,0))
+		contact_count += 1
 	batches[style].set_instance_custom_data(slot,gait)
 	batches[style].set_instance_transform(slot,Transform3D(rot,origin))
 
